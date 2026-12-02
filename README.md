@@ -2,6 +2,8 @@
 
 **[⬇ 최신 Windows 버전 다운로드 (.zip)](https://github.com/Jack-93/bgm-atlas/raw/refs/heads/main/BGM-Atlas-Windows.zip)**
 
+> **처음 실행할 때** 이 저장소에서 받은 ZIP의 압축을 풀고 `BGM-Atlas.exe`를 열면 **Windows의 PC 보호** 창이 표시될 수 있습니다. **추가 정보**를 누르고 앱 이름이 `BGM-Atlas.exe`인지 확인한 뒤 **실행**을 누르세요.
+
 도깨비의 세계 사운드팀 전용 Windows 프로그램입니다. 배포 ZIP의 압축을 풀고 BGM-Atlas.exe를 실행하세요. Windows Forms 기반으로 PC에서 직접 실행하며 브라우저, 로그인, 동기화가 필요하지 않습니다.
 
 ## 사용법
