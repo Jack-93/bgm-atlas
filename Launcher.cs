@@ -3,8 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.IO;
 using System.IO.Compression;
-using System.Drawing;
-using System.Windows.Forms;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Markup;
+using System.Windows.Threading;
+using Microsoft.Win32;
 using System.Xml.Linq;
 using System.Text.RegularExpressions;
 using System.Text;
@@ -47,79 +52,128 @@ internal class Sheet {
     }
 }
 
-internal class Atlas : Form {
+internal class Atlas : Window {
     static readonly string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DokkaebiSound","BGMAtlas");
     static readonly string db=Path.Combine(folder,"atlas-data.xml");
-    static readonly Color ink=Color.FromArgb(33,69,51);
     const string Guide="1. 엑셀 불러오기\r\n최신 엑셀 파일을 열고 사용하세요, excel이 최신화되면 다시 엑셀 불러오기하고 사용하세요\r\n\r\n2. 문자열로 찾고, 복사까지\r\nBGM별로, 맵별로 검색할 수 있습니다. 클릭 시 문자열 복사도 됩니다\r\n\r\n3. 끝.";
-    XDocument data; TextBox query=new TextBox();CheckBox shared=new CheckBox();ComboBox sort=new ComboBox();
-    ListView list=new ListView();Label info=new Label(),status=new Label();bool maps;
-    Button bgm,map;HashSet<string> open=new HashSet<string>();Dictionary<string,string[]> groups;
-    static Button Btn(string label,EventHandler click){var b=new Button{Text=label,AutoSize=true,FlatStyle=FlatStyle.System};b.Click+=click;return b;}
-    static FlowLayoutPanel Bar(){return new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true,Margin=Padding.Empty};}
-    static Label LabelOf(string text){return new Label{Text=text,AutoSize=true,Margin=new Padding(4,7,6,4)};}
     static XElement Pair(string a,string b){return new XElement("pair",new XAttribute("bgm",a),new XAttribute("map",b));}
     static string Attr(XElement e,string a){return e==null?"":(string)e.Attribute(a)??"";}
     static XDocument Demo(){return new XDocument(new XElement("atlas",Pair("Forest_Day","시작의 숲"),Pair("Forest_Day","이끼 오솔길"),Pair("Forest_Night","시작의 숲"),Pair("Town_Theme","마을 광장")));}
     static string Norm(string s){return Regex.Replace(s.Normalize(NormalizationForm.FormKC),@"[\s_-]+","").ToLowerInvariant();}
+
+    static Brush Paint(string hex){return (Brush)new BrushConverter().ConvertFromString(hex);}
+    static readonly Brush ink=Paint("#23362D"),green=Paint("#234D3A"),muted=Paint("#52665A"),paper=Paint("#F6F7F4"),line=Paint("#D6DED7"),light=Paint("#EEF4EA");
+    readonly XDocument demo=Demo(); XDocument data; bool maps; int limit=100;
+    readonly TextBox query=new TextBox(); readonly TextBlock hint=Text("",17),info=Text("",13),stats=Text("",15),status=Text("",13),toast=Text("",14);
+    readonly StackPanel rows=new StackPanel(); readonly ScrollViewer scroll=new ScrollViewer();
+    readonly CheckBox shared=new CheckBox{Content="맵 2개 이상",VerticalAlignment=VerticalAlignment.Center};
+    readonly ComboBox sort=new ComboBox{VerticalContentAlignment=VerticalAlignment.Center,MinWidth=100};
+    readonly HashSet<string> opened=new HashSet<string>(); Dictionary<string,string[]> groups;
+    readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1.8)}; Button bgm,map;Border bubble;
+    static TextBlock Text(string value,double size){return new TextBlock{Text=value,FontSize=size,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};}
+    static Button Btn(string value,Action click){var b=new Button{Content=value};b.Click+=(s,e)=>click();return b;}
+    static void Primary(Button b,bool active){b.Background=active?green:Brushes.White;b.Foreground=active?Brushes.White:ink;}
+    static Border Box(UIElement child,Brush bg,double radius,Thickness padding){return new Border{Child=child,Background=bg,CornerRadius=new CornerRadius(radius),Padding=padding};}
+    static void Place(DockPanel panel,UIElement child,Dock side){DockPanel.SetDock(child,side);panel.Children.Add(child);}
+    static StackPanel Horizontal(){return new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};}
+    static void Gap(FrameworkElement el,double right){el.Margin=new Thickness(0,0,right,0);}
+    static void Frame(Border b){b.BorderBrush=line;b.BorderThickness=new Thickness(1);}
     public Atlas(){
-        Text="BGM Atlas · 도깨비의 세계";Font=new Font("Malgun Gothic",10);ForeColor=ink;BackColor=Color.White;Size=new Size(850,690);MinimumSize=new Size(640,430);StartPosition=FormStartPosition.CenterScreen;
-        data=File.Exists(db)?XDocument.Load(db):Demo();
-        var root=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(20),RowCount=7,ColumnCount=1};Controls.Add(root);
-        for(int i=0;i<7;i++)root.RowStyles.Add(new RowStyle(i==5?SizeType.Percent:SizeType.AutoSize,i==5?100:0));
-        var top=Bar();top.Controls.Add(new Label{Text="BGM Atlas",Font=new Font(Font.FontFamily,20,FontStyle.Bold),AutoSize=true});top.Controls.Add(LabelOf("도깨비의 세계 사운드팀 전용 프로그램"));root.Controls.Add(top,0,0);
-        var actions=Bar();actions.Controls.Add(Btn("엑셀 불러오기",Import));actions.Controls.Add(Btn("사용 안내",(s,e)=>ShowGuide()));root.Controls.Add(actions,0,1);
-        query.Dock=DockStyle.Fill;query.AccessibleName="이름 검색";query.TextChanged+=(s,e)=>Render();root.Controls.Add(query,0,2);
-        var tools=Bar();bgm=Btn("BGM별 보기",(s,e)=>Switch(false));map=Btn("맵별 보기",(s,e)=>Switch(true));tools.Controls.AddRange(new Control[]{bgm,map});
-        shared.Text="맵 2개 이상";shared.AutoSize=true;shared.CheckedChanged+=(s,e)=>Render();tools.Controls.Add(shared);
-        sort.DropDownStyle=ComboBoxStyle.DropDownList;sort.Items.AddRange(new[]{"이름순","연결 많은 순"});sort.SelectedIndex=0;sort.SelectedIndexChanged+=(s,e)=>Render();tools.Controls.Add(sort);root.Controls.Add(tools,0,3);
-        info.AutoSize=true;root.Controls.Add(info,0,4);list.Dock=DockStyle.Fill;list.View=View.Details;list.FullRowSelect=true;list.GridLines=true;list.MultiSelect=false;list.Columns.Add("이름",490);list.Columns.Add("사용처",190);list.HeaderStyle=ColumnHeaderStyle.Nonclickable;
-        list.MouseClick+=(s,e)=>ActivateRow(list.GetItemAt(e.X,e.Y));list.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Enter&&list.SelectedItems.Count>0){e.Handled=true;ActivateRow(list.SelectedItems[0]);}};root.Controls.Add(list,0,5);
-        status.AutoSize=true;root.Controls.Add(status,0,6);Switch(false);
+        Title="BGM Atlas · 도깨비의 세계";Width=1020;Height=760;MinWidth=630;MinHeight=460;WindowStartupLocation=WindowStartupLocation.CenterScreen;FontFamily=new FontFamily("Malgun Gothic");FontSize=15;Foreground=ink;Background=paper;
+        data=File.Exists(db)?XDocument.Load(db):demo;
+        var root=new Grid();Content=root;
+        var layout=new DockPanel{MaxWidth=1020,Margin=new Thickness(28,0,28,0)};root.Children.Add(layout);
+        var top=new DockPanel{Height=80,LastChildFill=false};var buttons=Horizontal();
+        var help=Btn("사용 안내",ShowGuide);Gap(help,8);buttons.Children.Add(help);var upload=Btn("엑셀 불러오기",Import);Primary(upload,true);buttons.Children.Add(upload);Place(top,buttons,Dock.Right);
+        var brand=Horizontal();var note=Text("♫",22);note.Foreground=Brushes.White;var logo=Box(note,green,8,new Thickness(10,2,10,2));Gap(logo,10);brand.Children.Add(logo);
+        var brandName=new StackPanel();var name=Text("BGM Atlas",21);name.FontWeight=FontWeights.Bold;brandName.Children.Add(name);var team=Text("도깨비의 세계 사운드팀 전용 프로그램",12);team.Foreground=muted;brandName.Children.Add(team);brand.Children.Add(brandName);Place(top,brand,Dock.Left);
+        var topBorder=new Border{Child=top,BorderBrush=line,BorderThickness=new Thickness(0,0,0,1)};Place(layout,topBorder,Dock.Top);
+        var intro=new StackPanel{Margin=new Thickness(0,24,0,0)};var title=Text("맵 사운드 목록",36);title.FontWeight=FontWeights.Bold;intro.Children.Add(title);stats.Foreground=muted;intro.Children.Add(stats);Place(layout,intro,Dock.Top);
+        var search=new Grid();query.BorderThickness=new Thickness(0);query.Background=Brushes.Transparent;query.FontSize=17;query.VerticalContentAlignment=VerticalAlignment.Center;search.Children.Add(query);hint.IsHitTestVisible=false;hint.Foreground=muted;search.Children.Add(hint);
+        var searchBox=Box(search,Brushes.White,10,new Thickness(15,9,15,9));Frame(searchBox);searchBox.Margin=new Thickness(0,20,0,16);Place(layout,searchBox,Dock.Top);
+        var toolbar=new DockPanel{LastChildFill=false};var modes=Horizontal();bgm=Btn("BGM별 보기",()=>Switch(false));map=Btn("맵별 보기",()=>Switch(true));Gap(bgm,8);modes.Children.Add(bgm);modes.Children.Add(map);Place(toolbar,modes,Dock.Left);
+        var options=Horizontal();shared.FontSize=13;shared.Foreground=muted;Gap(shared,12);options.Children.Add(shared);sort.Items.Add("이름순");sort.Items.Add("맵 많은 순");sort.SelectedIndex=0;options.Children.Add(sort);Place(toolbar,options,Dock.Right);Place(layout,toolbar,Dock.Top);
+        info.Margin=new Thickness(0,13,0,4);info.Foreground=muted;Place(layout,info,Dock.Top);status.Margin=new Thickness(0,12,0,16);status.Foreground=muted;Place(layout,status,Dock.Bottom);
+        scroll.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;scroll.Content=rows;layout.Children.Add(scroll);
+        bubble=Box(toast,green,8,new Thickness(16,8,16,8));toast.Foreground=Brushes.White;bubble.VerticalAlignment=VerticalAlignment.Bottom;bubble.HorizontalAlignment=HorizontalAlignment.Center;bubble.Margin=new Thickness(0,0,0,20);bubble.Visibility=Visibility.Collapsed;root.Children.Add(bubble);
+        timer.Tick+=(s,e)=>{bubble.Visibility=Visibility.Collapsed;timer.Stop();};query.TextChanged+=(s,e)=>Reset();shared.Checked+=(s,e)=>Reset();shared.Unchecked+=(s,e)=>Reset();sort.SelectionChanged+=(s,e)=>Reset();Switch(false);
     }
-    void ShowGuide(){MessageBox.Show(this,Guide,"사용 안내",MessageBoxButtons.OK,MessageBoxIcon.Information);}
-    void Switch(bool value){maps=value;open.Clear();query.Clear();bgm.Enabled=value;map.Enabled=!value;shared.Visible=!value;Index();Render();}
-    void Index(){string a=maps?"map":"bgm",b=maps?"bgm":"map";groups=data.Root.Elements("pair").GroupBy(p=>Attr(p,a)).ToDictionary(g=>g.Key,g=>g.Select(p=>Attr(p,b)).Distinct().OrderBy(s=>s,StringComparer.CurrentCultureIgnoreCase).ToArray());}
-    void Render(){if(groups==null)return;var filtered=groups.Where(g=>Norm(g.Key).Contains(Norm(query.Text))&&(maps||!shared.Checked||g.Value.Length>=2));var ordered=filtered.OrderByDescending(g=>sort.SelectedIndex==1?g.Value.Length:0).ThenBy(g=>g.Key,StringComparer.CurrentCultureIgnoreCase).ToList();
-        list.BeginUpdate();try{list.Items.Clear();foreach(var g in ordered){AddRow((open.Contains(g.Key)?"▾  ":"▸  ")+g.Key,(maps?"BGM ":"맵 ")+g.Value.Length,0,g.Key);if(open.Contains(g.Key)){AddRow("     전체 복사",g.Value.Length+"개",1,g.Key);foreach(string v in g.Value)AddRow("       "+v,"클릭하여 복사",2,v);}}}finally{list.EndUpdate();}
-        info.Text=(File.Exists(db)?"":"예제 데이터  ·  ")+"검색 결과 "+ordered.Count+"개";status.Text=Attr(data.Root,"file")+"  "+Attr(data.Root,"updated");
+    void Reset(){limit=100;scroll.ScrollToTop();Render();}
+    void Switch(bool mode){maps=mode;opened.Clear();string key=maps?"map":"bgm",value=maps?"bgm":"map";
+        var pairs=data.Root.Elements("pair").ToArray();groups=pairs.GroupBy(p=>Attr(p,key)).ToDictionary(g=>g.Key,g=>g.Select(p=>Attr(p,value)).Distinct().OrderBy(s=>s,StringComparer.CurrentCultureIgnoreCase).ToArray());
+        stats.Text=(data==demo?"예제 데이터  ·  ":"")+"BGM "+pairs.Select(p=>Attr(p,"bgm")).Distinct().Count()+"곡  ·  맵 "+pairs.Select(p=>Attr(p,"map")).Distinct().Count()+"개";
+        status.Text=data==demo?"예제 목록 · 내 엑셀을 불러오면 실제 데이터로 전환됩니다.":Attr(data.Root,"file")+"  ·  마지막 업데이트 "+Attr(data.Root,"updated");
+        query.Clear();hint.Text=maps?"맵 이름 검색":"BGM 이름 검색";System.Windows.Automation.AutomationProperties.SetName(query,hint.Text);shared.Visibility=maps?Visibility.Collapsed:Visibility.Visible;Primary(bgm,!maps);Primary(map,maps);
+        int selected=sort.SelectedIndex;sort.Items[1]=maps?"BGM 많은 순":"맵 많은 순";sort.SelectedIndex=selected;Reset();}
+    void Copy(string value){try{Clipboard.SetText(value);toast.Text="✓ 복사됨";}catch{toast.Text="클립보드를 사용할 수 없어요.";}bubble.Visibility=Visibility.Visible;timer.Stop();timer.Start();}
+    void Render(){
+        if(groups==null)return;hint.Visibility=query.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
+        string term=Norm(query.Text);var found=groups.Where(g=>Norm(g.Key).Contains(term)&&(maps||shared.IsChecked!=true||g.Value.Length>=2)).OrderByDescending(g=>sort.SelectedIndex==1?g.Value.Length:0).ThenBy(g=>g.Key,StringComparer.CurrentCultureIgnoreCase).ToList();
+        info.Text="검색 결과 "+found.Count+"개";rows.Children.Clear();var panel=new StackPanel();var card=Box(panel,Brushes.White,12,new Thickness(0));Frame(card);rows.Children.Add(card);
+        foreach(var group in found.Take(limit)){
+            string key=group.Key;var values=group.Value;string unit=maps?"BGM":"맵";
+            var section=new StackPanel();var head=new DockPanel();var count=Box(Text(unit+" "+values.Length,13),light,5,new Thickness(8,2,8,2));Place(head,count,Dock.Right);var label=Text("",15);label.FontWeight=FontWeights.SemiBold;head.Children.Add(label);
+            var details=new StackPanel{Margin=new Thickness(35,0,18,16)};
+            Action expand=()=>{bool on=opened.Contains(key);label.Text=(on?"▾   ":"▸   ")+key;details.Visibility=on?Visibility.Visible:Visibility.Collapsed;if(!on||details.Children.Count>0)return;
+                var all=Btn(unit+" "+values.Length+"개 전체 복사",()=>Copy(string.Join(Environment.NewLine,values)));all.FontSize=13;all.HorizontalAlignment=HorizontalAlignment.Left;all.Margin=new Thickness(0,0,0,6);details.Children.Add(all);
+                var chips=new System.Windows.Controls.Primitives.UniformGrid();Action<double> fit=w=>chips.Columns=Math.Max(1,(int)((w+6)/186));fit(Math.Max(180,scroll.ActualWidth-72));details.SizeChanged+=(s,e)=>fit(e.NewSize.Width);
+                foreach(string v in values){var chip=Btn(v,()=>Copy(v));chip.Content=Text(v,15);chip.HorizontalContentAlignment=HorizontalAlignment.Left;chip.Background=Paint("#F8FAF7");chip.Margin=new Thickness(0,0,6,6);chip.ToolTip=v+" 복사";chips.Children.Add(chip);}details.Children.Add(chips);};
+            var toggle=Btn("",()=>{if(!opened.Remove(key))opened.Add(key);expand();});toggle.Content=head;toggle.HorizontalContentAlignment=HorizontalAlignment.Stretch;toggle.BorderThickness=new Thickness(0);toggle.Padding=new Thickness(18,14,18,14);section.Children.Add(toggle);section.Children.Add(details);expand();panel.Children.Add(new Border{Child=section,BorderBrush=line,BorderThickness=new Thickness(0,panel.Children.Count==0?0:1,0,0)});
+        }
+        if(found.Count==0)panel.Children.Add(new TextBlock{Text="일치하는 이름이 없어요. 검색어나 보기 방향을 확인해 주세요.",Margin=new Thickness(24)});
+        if(found.Count>limit){var more=Btn("더 보기",()=>{limit+=100;Render();});more.HorizontalAlignment=HorizontalAlignment.Left;rows.Children.Add(more);}
     }
-    void AddRow(string name,string detail,int kind,string value){var r=new ListViewItem(name);r.SubItems.Add(detail);r.Tag=Tuple.Create(kind,value);if(kind!=0)r.BackColor=Color.FromArgb(244,248,243);list.Items.Add(r);}
-    void ActivateRow(ListViewItem item){if(item==null)return;var t=(Tuple<int,string>)item.Tag;if(t.Item1==0){int y=item.Index;if(!open.Remove(t.Item2))open.Add(t.Item2);Render();if(y<list.Items.Count)list.Items[y].EnsureVisible();return;}try{Clipboard.SetText(t.Item1==1?String.Join(Environment.NewLine,groups[t.Item2]):t.Item2);status.Text="✓ 복사됨";}catch(Exception e){MessageBox.Show(e.Message);}}
-    void Import(object sender,EventArgs e){try{using(var picker=new OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx"}){if(picker.ShowDialog(this)!=DialogResult.OK)return;
-        var sheets=Sheet.Read(picker.FileName).ToList();if(sheets.Count==0)throw new InvalidDataException("사용 가능한 시트가 없습니다.");
-        using(var dlg=new Form{Text="엑셀 가져오기",Font=Font,Size=new Size(760,420),StartPosition=FormStartPosition.CenterParent}){
-            var grid=new DataGridView{Dock=DockStyle.Fill,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,RowHeadersVisible=false};
-            grid.Columns.Add(new DataGridViewCheckBoxColumn{HeaderText="사용",FillWeight=40});grid.Columns.Add("sheet","시트");grid.Columns[1].ReadOnly=true;grid.Columns.Add("row","제목 행");grid.Columns.Add(new DataGridViewComboBoxColumn{HeaderText="BGM 열"});grid.Columns.Add(new DataGridViewComboBoxColumn{HeaderText="맵 열"});
-            Action<int,bool> fill=(i,initial)=>{var sh=sheets[i];var line=grid.Rows[i];var prior=data.Root.Elements("sheet").FirstOrDefault(x=>Attr(x,"name")==sh.Name);int n;if(!int.TryParse(Convert.ToString(line.Cells[2].Value),out n))n=sh.Rows.First().Key;
-                Func<Dictionary<string,string>,string,string> byTitle=(r,title)=>{var matches=r.Where(x=>title!=""&&x.Value.Trim()==title).ToArray();return matches.Length==1?matches[0].Key:null;};
-                bool remembered=false;string a=null,b=null;
-                if(initial&&prior!=null){int previousHeader;int.TryParse(Attr(prior,"row"),out previousHeader);foreach(var row in sh.Rows.OrderByDescending(x=>x.Key==previousHeader)){a=byTitle(row.Value,Attr(prior,"bgm"));b=byTitle(row.Value,Attr(prior,"map"));if(a!=null&&b!=null&&a!=b){n=row.Key;remembered=true;break;}}}
-                if(initial&&!remembered){foreach(var row in sh.Rows.Take(50)){if(row.Value.Values.Any(t=>Regex.IsMatch(t,"bgm|배경음|음악|music|soundtrack",RegexOptions.IgnoreCase))&&row.Value.Values.Any(t=>Regex.IsMatch(t,"map|맵|지도|stage|스테이지",RegexOptions.IgnoreCase))){n=row.Key;break;}}}
-                Dictionary<string,string> header;if(!sh.Rows.TryGetValue(n,out header))header=new Dictionary<string,string>();
-                var cols=sh.Rows.Values.SelectMany(r=>r.Keys).Distinct().OrderBy(c=>c.Length).ThenBy(c=>c).ToList();
-                if(!remembered){a=header.FirstOrDefault(x=>Regex.IsMatch(x.Value,"bgm|배경음|음악|music|soundtrack",RegexOptions.IgnoreCase)).Key;b=header.FirstOrDefault(x=>Regex.IsMatch(x.Value,"map|맵|지도|stage|스테이지",RegexOptions.IgnoreCase)).Key;}
-                if(initial)line.Cells[0].Value=data.Root.Elements("sheet").Any()?remembered&&Attr(prior,"use")=="1":(sheets.Count==1||(a!=null&&b!=null));
-                line.Cells[2].Value=n;
-                for(int k=0;k<2;k++){var cell=(DataGridViewComboBoxCell)line.Cells[3+k];cell.Value=null;cell.Items.Clear();foreach(string c in cols)cell.Items.Add(c+" · "+Sheet.Val(header,c));string chosen=(k==0?a:b)??cols[k];cell.Value=chosen+" · "+Sheet.Val(header,chosen);}
-            };
-            for(int i=0;i<sheets.Count;i++){grid.Rows.Add(false,sheets[i].Name,sheets[i].Rows.First().Key);fill(i,true);}
-            grid.CellEndEdit+=(s,ev)=>{if(ev.ColumnIndex==2)fill(ev.RowIndex,false);};dlg.Controls.Add(grid);var ok=Btn("변경 확인",null);ok.Dock=DockStyle.Bottom;ok.Height=38;ok.Click+=(s,ev)=>{grid.EndEdit();dlg.DialogResult=DialogResult.OK;};dlg.Controls.Add(ok);
-            if(dlg.ShowDialog(this)!=DialogResult.OK)return;
-            var next=new XElement("atlas",new XAttribute("file",Path.GetFileName(picker.FileName)),new XAttribute("updated",DateTime.Now.ToString("yyyy-MM-dd HH:mm")));
-            var pairs=new HashSet<Tuple<string,string>>();int duplicates=0,skipped=0;
-            for(int i=0;i<sheets.Count;i++){var sh=sheets[i];var cells=grid.Rows[i].Cells;bool use=Convert.ToBoolean(cells[0].Value);int n=Convert.ToInt32(cells[2].Value);string a=cells[3].Value.ToString().Split(' ')[0],b=cells[4].Value.ToString().Split(' ')[0];Dictionary<string,string> header;if(!sh.Rows.TryGetValue(n,out header))header=new Dictionary<string,string>();
-                next.Add(new XElement("sheet",new XAttribute("name",sh.Name),new XAttribute("use",use?1:0),new XAttribute("row",n),new XAttribute("bgm",Sheet.Val(header,a).Trim()),new XAttribute("map",Sheet.Val(header,b).Trim())));
-                if(!use)continue;if(n<1||a==b)throw new InvalidDataException(sh.Name+"의 제목 행과 열을 확인하세요.");
-                foreach(var row in sh.Rows.Where(r=>r.Key>n)){string x=Sheet.Val(row.Value,a),y=Sheet.Val(row.Value,b);if(x==""||y==""){skipped++;continue;}if(pairs.Add(Tuple.Create(x,y)))next.Add(Pair(x,y));else duplicates++;}
+    Window Dialog(string title,int width,int height){return new Window{Title=title,Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,Width=width,Height=height,MinWidth=400,MinHeight=280,FontFamily=FontFamily,FontSize=15,Foreground=ink,Background=Brushes.White};}
+    void ShowGuide(){var dlg=Dialog("사용 안내",620,390);var panel=new DockPanel{Margin=new Thickness(24)};dlg.Content=panel;var done=Btn("확인",()=>dlg.Close());Primary(done,true);done.HorizontalAlignment=HorizontalAlignment.Left;Place(panel,done,Dock.Bottom);var words=new StackPanel();var title=Text("사용 안내",24);title.FontWeight=FontWeights.Bold;words.Children.Add(title);foreach(string part in Guide.Split(new[]{"\r\n\r\n"},StringSplitOptions.None)){var ls=part.Split(new[]{"\r\n"},StringSplitOptions.None);var h=Text(ls[0],16);h.Margin=new Thickness(0,13,0,3);h.FontWeight=FontWeights.Bold;words.Children.Add(h);if(ls.Length>1)words.Children.Add(Text(ls[1],15));}panel.Children.Add(new ScrollViewer{Content=words,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});dlg.ShowDialog();}
+    class Mapping {
+        public Sheet Sheet; public CheckBox Use=new CheckBox(); public TextBox Row=new TextBox{Width=62}; public ComboBox[] Fields={new ComboBox{Width=175},new ComboBox{Width=175}}; public TextBlock Sample=Text("",13);
+        public string Column(int i){return Convert.ToString(Fields[i].SelectedValue);}
+        public int Number(){int n;return int.TryParse(Row.Text,out n)?n:0;}
+        public Dictionary<string,string> Header(){Dictionary<string,string> h;return Sheet.Rows.TryGetValue(Number(),out h)?h:new Dictionary<string,string>();}
+    }
+    Mapping AddSheet(StackPanel parent,Sheet sheet,int sheetCount,Action invalidate){
+        var m=new Mapping{Sheet=sheet};var prior=data.Root.Elements("sheet").FirstOrDefault(x=>Attr(x,"name")==sheet.Name);
+        var cols=sheet.Rows.Values.SelectMany(r=>r.Keys).Distinct().OrderBy(c=>c.Length).ThenBy(c=>c).ToList();int n=sheet.Rows.First().Key;
+        string[] titles={Attr(prior,"bgm"),Attr(prior,"map")};string[] restored=null;
+        if(prior!=null&&titles.All(t=>t.Length>0))foreach(var row in sheet.Rows.OrderByDescending(r=>r.Key.ToString()==Attr(prior,"row"))){
+            var matches=titles.Select(t=>row.Value.Where(x=>x.Value.Trim()==t).Select(x=>x.Key).ToArray()).ToArray();
+            if(matches.All(a=>a.Length==1)&&matches[0][0]!=matches[1][0]){restored=matches.Select(a=>a[0]).ToArray();n=row.Key;break;}
+        }
+        string[] patterns={"bgm|배경음|음악|music|soundtrack","map|맵|지도|stage|스테이지"};
+        Func<Dictionary<string,string>,string[]> guess=h=>patterns.Select(p=>h.FirstOrDefault(x=>Regex.IsMatch(x.Value,p,RegexOptions.IgnoreCase)).Key).ToArray();
+        bool detected=false;if(restored==null)foreach(var row in sheet.Rows.Take(50)){var g=guess(row.Value);if(g.All(c=>c!=null)&&g[0]!=g[1]){n=row.Key;detected=true;break;}}
+        m.Use.Content=sheet.Name;m.Use.IsChecked=data.Root.Elements("sheet").Any()?restored!=null&&Attr(prior,"use")=="1":detected||sheetCount==1;m.Use.FontWeight=FontWeights.Bold;m.Row.Text=n.ToString();
+        var stack=new StackPanel{Margin=new Thickness(0,10,0,10)};stack.Children.Add(m.Use);var controls=new WrapPanel{Margin=new Thickness(0,8,0,5)};stack.Children.Add(controls);
+        Action<string,Control> field=(title,control)=>{var label=Text(title,14);Gap(label,5);controls.Children.Add(label);Gap(control,12);controls.Children.Add(control);};
+        field("제목 행",m.Row);field("BGM 열",m.Fields[0]);field("맵 열",m.Fields[1]);stack.Children.Add(m.Sample);m.Sample.Foreground=muted;parent.Children.Add(stack);
+        Action sample=()=>{var a=m.Column(0);var b=m.Column(1);var first=sheet.Rows.FirstOrDefault(r=>r.Key>m.Number()&&r.Value.ContainsKey(a)&&r.Value.ContainsKey(b));m.Sample.Text=first.Value==null?"두 열에 모두 값이 있는 행이 없어요.":"미리보기 · "+first.Value[a]+" → "+first.Value[b];invalidate();};
+        Action fill=()=>{var header=m.Header();var g=(m.Number()==n?restored:null)??guess(header);for(int i=0;i<2;i++){var f=m.Fields[i];f.DisplayMemberPath="Value";f.SelectedValuePath="Key";f.ItemsSource=cols.Select(c=>new KeyValuePair<string,string>(c,c+" · "+Sheet.Val(header,c))).ToList();f.SelectedValue=g[i]??cols[i];}sample();};fill();
+        foreach(var f in m.Fields)f.SelectionChanged+=(o,e)=>sample();m.Row.TextChanged+=(o,e)=>fill();m.Use.Checked+=(o,e)=>invalidate();m.Use.Unchecked+=(o,e)=>invalidate();return m;
+    }
+    void Import(){try{
+        var picker=new OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx"};if(picker.ShowDialog(this)!=true)return;var sheets=Sheet.Read(picker.FileName).ToList();if(sheets.Count==0)throw new InvalidDataException("사용 가능한 시트가 없습니다.");
+        var dlg=Dialog("엑셀 가져오기",740,500);var panel=new DockPanel{Margin=new Thickness(24)};dlg.Content=panel;
+        var title=Text("엑셀 가져오기",24);title.FontWeight=FontWeights.Bold;Place(panel,title,Dock.Top);Place(panel,Text(Path.GetFileName(picker.FileName),15),Dock.Top);
+        var footer=new StackPanel();Place(panel,footer,Dock.Bottom);var diff=Text("",14);diff.Margin=new Thickness(0,8,0,8);footer.Children.Add(diff);var actions=Horizontal();actions.HorizontalAlignment=HorizontalAlignment.Left;footer.Children.Add(actions);
+        var cancel=Btn("취소",()=>dlg.Close());Gap(cancel,8);actions.Children.Add(cancel);var confirm=new Button{Content="변경 확인"};actions.Children.Add(confirm);
+        var content=new StackPanel();panel.Children.Add(new ScrollViewer{Content=content,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        XElement next=null;Action reset=()=>{next=null;confirm.Content="변경 확인";Primary(confirm,false);diff.Text="";};
+        var mappings=sheets.Select(sh=>AddSheet(content,sh,sheets.Count,reset)).ToList();
+        confirm.Click+=(sender,args)=>{try{
+            if(next!=null){Directory.CreateDirectory(folder);bool first=!File.Exists(db);string tmp=Path.Combine(folder,Guid.NewGuid()+".tmp");try{new XDocument(next).Save(tmp);if(first)File.Move(tmp,db);else File.Replace(tmp,db,null);}finally{if(File.Exists(tmp))File.Delete(tmp);}data=new XDocument(next);Switch(maps);dlg.Close();if(first)ShowGuide();return;}
+            var draft=new XElement("atlas",new XAttribute("file",Path.GetFileName(picker.FileName)),new XAttribute("updated",DateTime.Now.ToString("yyyy-MM-dd HH:mm")));int duplicates=0,skipped=0;var pairs=new HashSet<Tuple<string,string>>();
+            foreach(var m in mappings){var a=m.Column(0);var b=m.Column(1);bool use=m.Use.IsChecked==true;var h=m.Header();draft.Add(new XElement("sheet",new XAttribute("name",m.Sheet.Name),new XAttribute("use",use?1:0),new XAttribute("row",m.Number()),new XAttribute("bgm",Sheet.Val(h,a).Trim()),new XAttribute("map",Sheet.Val(h,b).Trim())));if(!use)continue;
+                if(m.Number()<1||a==b)throw new InvalidDataException(m.Sheet.Name+"의 제목 행과 두 열을 확인해 주세요.");
+                foreach(var row in m.Sheet.Rows.Where(r=>r.Key>m.Number())){var x=Sheet.Val(row.Value,a);var y=Sheet.Val(row.Value,b);if(x==""||y==""){skipped++;continue;}if(pairs.Add(Tuple.Create(x,y)))draft.Add(Pair(x,y));else duplicates++;}
             }
-            if(pairs.Count==0)throw new InvalidDataException("가져올 연결이 없습니다.");
-            bool first=!File.Exists(db);var old=new HashSet<Tuple<string,string>>();if(!first)foreach(var p in data.Root.Elements("pair"))old.Add(Tuple.Create(Attr(p,"bgm"),Attr(p,"map")));
-            string summary=String.Format("연결 {0}개 · 추가 {1}개 · 삭제 {2}개\r\n중복 {3}행 통합 · 값 누락 {4}행 제외\r\n\r\n목록에 적용할까요?",pairs.Count,pairs.Except(old).Count(),old.Except(pairs).Count(),duplicates,skipped);
-            if(MessageBox.Show(this,summary,"변경 확인",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
-            Directory.CreateDirectory(folder);string tmp=Path.Combine(folder,Guid.NewGuid()+".tmp");try{new XDocument(next).Save(tmp);if(first)File.Move(tmp,db);else File.Replace(tmp,db,null);}finally{if(File.Exists(tmp))File.Delete(tmp);}
-            data=new XDocument(next);Switch(maps);if(first)ShowGuide();
-        }}
+            if(pairs.Count==0)throw new InvalidDataException("가져올 연결이 없어요. 시트와 열을 확인해 주세요.");
+            var previous=new HashSet<Tuple<string,string>>();if(data!=demo)foreach(var p in data.Root.Elements("pair"))previous.Add(Tuple.Create(Attr(p,"bgm"),Attr(p,"map")));
+            diff.Text=String.Format("연결 {0}개 · 추가 {1}개 · 삭제 {2}개\n중복 {3}행 통합 · 값 누락 {4}행 제외",pairs.Count,pairs.Except(previous).Count(),previous.Except(pairs).Count(),duplicates,skipped);next=draft;confirm.Content="적용하고 저장";Primary(confirm,true);
+        }catch(Exception error){diff.Text=error.Message;}};
+        dlg.ShowDialog();
     }catch(Exception error){MessageBox.Show(this,error.Message,"엑셀 가져오기");}}
-    [STAThread] static void Main(){using(var gate=new Mutex(false,@"Local\DokkaebiBgmAtlasNative")){try{if(!gate.WaitOne(0)){MessageBox.Show("BGM Atlas가 이미 실행 중입니다.");return;}}catch(AbandonedMutexException){}try{Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new Atlas());}catch(Exception error){MessageBox.Show(error.Message,"BGM Atlas");}finally{gate.ReleaseMutex();}}}
+    [STAThread] static void Main(){using(var gate=new Mutex(false,@"Local\DokkaebiBgmAtlasNative")){
+        try{if(!gate.WaitOne(0)){MessageBox.Show("BGM Atlas가 이미 실행 중입니다.");return;}}catch(AbandonedMutexException){}
+        try{var app=new Application();using(var res=typeof(Atlas).Assembly.GetManifestResourceStream("Theme.xaml"))app.Resources=(ResourceDictionary)XamlReader.Load(res);app.Run(new Atlas());}catch(Exception error){MessageBox.Show(error.Message,"BGM Atlas");}finally{gate.ReleaseMutex();}
+    }}
 }
