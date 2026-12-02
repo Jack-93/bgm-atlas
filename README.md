@@ -1,5 +1,7 @@
 # BGM Atlas
 
+**[⬇ 최신 Windows 버전 다운로드 (.zip)](https://github.com/Jack-93/bgm-atlas/raw/refs/heads/main/BGM-Atlas-Windows.zip)**
+
 도깨비의 세계 사운드팀 전용 Windows 프로그램입니다. 배포 ZIP의 압축을 풀고 BGM-Atlas.exe를 실행하세요. Windows Forms 기반으로 PC에서 직접 실행하며 브라우저, 로그인, 동기화가 필요하지 않습니다.
 
 ## 사용법
