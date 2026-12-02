@@ -1,0 +1,90 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BGM Atlas · 맵 사운드 목록</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f4;color:#23362d;font:15px/1.55 "Segoe UI","Malgun Gothic",sans-serif}header,main,footer{max-width:1020px;margin:auto;padding:0 28px}header{display:flex;align-items:center;justify-content:space-between;height:80px;border-bottom:1px solid #ced7cf}.brand{font-size:21px;font-weight:750;letter-spacing:-1px}.mark{background:#244c3b;color:#ddf3bc;padding:4px 10px;border-radius:8px;margin-right:9px}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:1px solid #c8d2ca;border-radius:8px;background:white;padding:7px 13px}button:hover,summary:hover{background:#edf3e9}button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #548661;outline-offset:2px}main{padding-top:32px}h1{font-size:clamp(27px,4vw,39px);letter-spacing:-2px;margin:0}h2{letter-spacing:-1px}p{margin:7px 0 16px}.muted,footer,small{color:#52665a}.toolbar,.bar,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bar{justify-content:space-between;margin:20px 0 12px}.primary,.selected{background:#234d3a;color:white}.primary:hover,.selected:hover{background:#33664e}.query{width:100%;background:white;border:1px solid #bdcbc0;padding:13px 16px;border-radius:10px;font-size:17px;margin-top:22px}select,input[type=number]{background:white;padding:6px;border:1px solid #becbc1;border-radius:6px}.results{background:white;border:1px solid #d6ded7;border-radius:12px;overflow:hidden}details+details{border-top:1px solid #dce3dd}summary{cursor:pointer;padding:15px 18px;font-weight:650;overflow-wrap:anywhere}summary span{float:right;font:13px/1.6 "Segoe UI",sans-serif;color:#46644c;background:#eef4ea;border-radius:5px;padding:0 8px}.inside{padding:0 18px 16px 35px}.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr));gap:7px;margin-top:7px}.chip{text-align:left;overflow-wrap:anywhere;background:#f8faf7}.chip:hover{border-color:#63906c}.small{font-size:13px}footer{padding-top:16px;padding-bottom:30px;font-size:13px}dialog{width:min(700px,94vw);max-height:85vh;color:inherit;border:1px solid #c9d4ca;border-radius:16px;padding:24px;box-shadow:0 20px 100px #192b2424}dialog::backdrop{background:#17291e66}dialog h2{margin:0}.sheet{padding:12px 0;border-bottom:1px solid #dce3dd}.sheet label{display:inline-block;margin-right:12px}.sheet select{max-width:200px}#notice{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#203d2d;color:white;border-radius:8px;padding:9px 16px;pointer-events:none}#notice:empty{display:none}.empty{padding:25px}.error{color:#953d21}button:disabled{opacity:.55}#diff{white-space:pre-line}#more{margin:12px 0}button[hidden]{display:none}@media(max-width:550px){header,main,footer{padding-left:16px;padding-right:16px}.brand{font-size:17px}header button{font-size:13px}.inside{padding-left:18px}}
+dialog{color-scheme:light;background:#fff;color:#17251c}#guide p{color:#1c271f;font-weight:550;line-height:1.75}#guide h2,#guide b{color:#101a14;font-weight:750}
+.team{display:block;color:#455e50;font-size:12px;font-weight:600;letter-spacing:0;margin-top:3px}@media(max-width:520px){header{height:auto;min-height:80px;flex-wrap:wrap;padding-block:8px;gap:8px}}
+</style>
+<header><div class="brand"><span class="mark">♫</span>BGM Atlas<span class="team">도깨비의 세계 사운드팀 전용 프로그램</span></div><div class="toolbar"><button id="help">사용 안내</button><button class="primary" id="upload">엑셀 불러오기</button></div></header>
+<main><h1>맵 사운드 목록</h1><div class="muted" id="stats"></div><input class="query" type="search" id="query" aria-label="BGM 또는 맵 검색">
+<div class="bar"><div class="toolbar"><button id="bgm">BGM별 보기</button><button id="map">맵별 보기</button></div><div class="toolbar"><label id="sharedLabel" class="small muted"><input type="checkbox" id="shared"> 맵 2개 이상</label><select id="sort" aria-label="목록 정렬"><option value="count">사용처 많은 순</option><option value="name" selected>이름순</option></select></div></div>
+<div id="matches" class="small muted"></div><section class="results" id="results"></section><button id="more" hidden>더 보기</button></main><footer id="source"></footer>
+<dialog id="guide"><h2>사용 안내</h2><p><b>1. 엑셀 불러오기</b><br>최신 엑셀 파일을 열고 사용하세요, excel이 최신화되면 다시 엑셀 불러오기하고 사용하세요</p><p><b>2. 문자열로 찾고, 복사까지</b><br>BGM별로, 맵별로 검색할 수 있습니다. 클릭 시 문자열 복사도 됩니다</p><p><b>3. 끝.</b></p><button class="primary" id="guideClose">확인</button></dialog>
+<dialog id="importer"><h2>엑셀 가져오기</h2><p id="fileName"></p><div id="settings"></div><p id="diff" aria-live="polite"></p><div class="toolbar"><button id="cancel">취소</button><button id="preview">변경 확인</button><button id="apply" class="primary" hidden>적용하고 저장</button></div></dialog>
+<input hidden type="file" id="file" accept=".xlsx"><div id="notice" role="status"></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), key='bgm-atlas-v1';
+const demo=[['Forest_Day','시작의 숲'],['Forest_Day','이끼 오솔길'],['Forest_Day','고목 쉼터'],['Forest_Night','시작의 숲'],['Forest_Night','달빛 호수'],['Town_Theme','바람꽃 마을'],['Town_Theme','마을 광장'],['Boss_Encounter','고목 쉼터']];
+let saved=null,loadError='',mode=0,limit=100,indexes=[],timer,book=[],pending=null,baseline=null;
+try{saved=JSON.parse(localStorage.getItem(key));if(saved&&(!Array.isArray(saved.pairs)||!saved.pairs.every(p=>Array.isArray(p)&&p.length===2&&p.every(v=>typeof v==='string'))))throw Error()}catch{saved=null;loadError='저장된 목록을 읽을 수 없어 예제를 표시합니다.'}
+const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[\s_-]+/g,'');
+function node(tag,txt,cls){const el=document.createElement(tag);if(txt!=null)el.textContent=txt;if(cls)el.className=cls;return el}
+function build(){indexes=[new Map(),new Map()];for(const p of saved?.pairs||demo)for(const i of [0,1]){if(!indexes[i].has(p[i]))indexes[i].set(p[i],[]);indexes[i].get(p[i]).push(p[1-i])}
+for(const m of indexes)for(const a of m.values())a.sort((x,y)=>x.localeCompare(y,'ko',{numeric:true}));
+$('stats').textContent=(saved?'':'예제 데이터  ·  ')+'BGM '+indexes[0].size+'곡  ·  맵 '+indexes[1].size+'개';$('source').textContent=saved?saved.name+'  ·  마지막 업데이트 '+new Date(saved.time).toLocaleString('ko-KR'):loadError||'예제 목록 · 내 엑셀을 불러오면 실제 데이터로 전환됩니다.';$('upload').textContent='엑셀 불러오기';render()}
+function toast(s){$('notice').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',1800)}
+async function copy(s,button){try{try{await navigator.clipboard.writeText(s)}catch{const a=node('textarea');a.value=s;document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();button.focus();if(!ok)throw Error()}toast('✓ 복사됨');button.animate([{background:'#c1e2ba'},{background:'#f8faf7'}],750)}catch{toast('클립보드 접근을 허용해 주세요.')}}
+function render(){const opposite=mode?'BGM':'맵',q=norm($('query').value);
+$('query').placeholder=mode?'맵 이름 검색':'BGM 이름 검색';for(const [i,id] of ['bgm','map'].entries()){ $(id).classList.toggle('selected',i===mode);$(id).setAttribute('aria-pressed',String(i===mode))}
+$('sharedLabel').hidden=mode!==0;
+$('sort').options[0].text=opposite+' 많은 순';const list=[...indexes[mode]].filter(([n,values])=>norm(n).includes(q)&&(mode!==0||!$('shared').checked||values.length>=2)).sort(([a,x],[b,y])=>($('sort').value==='count'?y.length-x.length:0)||a.localeCompare(b,'ko',{numeric:true}));
+$('matches').textContent='검색 결과 '+list.length+'개';const box=$('results');box.replaceChildren();for(const [name,values] of list.slice(0,limit)){const d=node('details'),s=node('summary',name);s.append(node('span',opposite+' '+values.length));d.append(s);d.ontoggle=()=>{if(!d.open||d.children.length>1)return;const inner=node('div',null,'inside'),all=node('button',opposite+' '+values.length+'개 전체 복사','small'),chips=node('div',null,'chips');all.onclick=()=>copy(values.join('\n'),all);for(const v of values){const b=node('button',v,'chip');b.title=v+' 복사';b.onclick=()=>copy(v,b);chips.append(b)}inner.append(all,chips);d.append(inner)};box.append(d)}if(!list.length)box.append(node('div','일치하는 이름이 없어요. 검색어나 보기 방향을 확인해 주세요.','empty'));$('more').hidden=list.length<=limit}
+$('shared').onchange=reset;
+$('more').onclick=()=>{limit+=100;render()};function reset(){limit=100;render()}$('sort').onchange=reset;$('query').oninput=reset;['bgm','map'].forEach((id,i)=>$(id).onclick=()=>{if(mode!==i){mode=i;$('query').value='';reset()}$('query').focus()});
+function guide(){$('guide').showModal()}$('help').onclick=guide;$('guideClose').onclick=()=>$('guide').close();
+</script>
+<script>
+async function openZip(file){
+if(file.size>64*1024*1024)throw Error('64MB 이하의 파일을 선택해 주세요.');
+const bytes=new Uint8Array(await file.arrayBuffer()),v=new DataView(bytes.buffer),u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true),entries=new Map(),dec=new TextDecoder();let end=bytes.length-22;
+while(end>=Math.max(0,bytes.length-65557)&&u32(end)!==0x06054b50)end--;if(end<0||u32(end)!==0x06054b50)throw Error('정상적인 .xlsx 파일을 선택해 주세요.');
+let pos=u32(end+16);for(let i=0;i<u16(end+10);i++){if(u32(pos)!==0x02014b50)throw Error('파일 목록 오류');const n=u16(pos+28);entries.set(dec.decode(bytes.subarray(pos+46,pos+46+n)),{p:u32(pos+42),size:u32(pos+20),raw:u32(pos+24),method:u16(pos+10)});pos+=46+n+u16(pos+30)+u16(pos+32)}
+let total=0;return async path=>{const e=entries.get(path);if(!e)return null;if((total+=e.raw)>128*1024*1024)throw Error('압축 해제한 데이터가 너무 큽니다. 필요한 시트만 저장해 주세요.');const start=e.p+30+u16(e.p+26)+u16(e.p+28);let blob=new Blob([bytes.subarray(start,start+e.size)]);let str;if(e.method===0)str=await blob.text();else if(e.method===8)str=await new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();else throw Error('지원하지 않는 압축 형식입니다.');const doc=new DOMParser().parseFromString(str,'application/xml');if(doc.querySelector('parsererror'))throw Error('엑셀 내부 문서 오류');return doc}}
+const tags=(e,n)=>Array.from(e.getElementsByTagNameNS('*',n)),letters=n=>n<=26?String.fromCharCode(64+n):letters(Math.floor((n-1)/26))+letters((n-1)%26+1);
+function col(s){return [...s].reduce((a,c)=>a*26+c.charCodeAt(0)-64,0)}
+function rich(e){return tags(e,'t').filter(t=>t.parentNode.localName!=='rPh').map(t=>t.textContent).join('')}
+async function readBook(f){const read=await openZip(f),wb=await read('xl/workbook.xml'),rels=await read('xl/_rels/workbook.xml.rels');if(!wb||!rels)throw Error('엑셀 통합 문서를 읽을 수 없어요.');const paths=new Map(tags(rels,'Relationship').map(r=>[r.getAttribute('Id'),new URL(r.getAttribute('Target'),'https://local/xl/').pathname.slice(1)]));const sd=await read('xl/sharedStrings.xml'),strings=sd?tags(sd,'si').map(rich):[],sheets=[];
+for(const s of tags(wb,'sheet')){const id=s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')||s.getAttribute('r:id'),path=paths.get(id);if(!path||!path.includes('worksheets/'))continue;const xml=await read(path);if(!xml)throw Error('시트를 읽을 수 없어요.');const rows=new Map(),cols=new Set();for(const row of tags(xml,'row')){const values=new Map();for(const c of tags(row,'c')){const ref=/^([A-Z]+)(\d+)$/.exec(c.getAttribute('r')||'');if(!ref)continue;const t=c.getAttribute('t'),v=tags(c,'v')[0]?.textContent;const name=t==='inlineStr'?rich(c):t==='s'?strings[Number(v)]:t==='e'?null:v;if(name!=null&&name.trim()){const k=col(ref[1]);values.set(k,name);cols.add(k)}}if(values.size)rows.set(Number(row.getAttribute('r')),values)}
+for(const m of tags(xml,'mergeCell')){const r=/^([A-Z]+)(\d+):\1(\d+)$/.exec(m.getAttribute('ref'));if(!r)continue;const k=col(r[1]),source=rows.get(+r[2])?.get(k);if(source)for(let n=+r[2]+1;n<=Math.min(+r[3],1048576);n++){const row=rows.get(n);if(row&&!row.has(k))row.set(k,source)}}
+if(rows.size&&cols.size>=2)sheets.push({name:s.getAttribute('name'),rows,cols:[...cols].sort((a,b)=>a-b)})}if(!sheets.length)throw Error('두 개 이상의 열에 값이 있는 시트를 찾지 못했어요.');return sheets}
+const aliases=[/bgm|배경음|음악|soundtrack|music/i,/맵|지도|map|스테이지|stage/i];
+function detect(row){return aliases.map(pattern=>[...row].find(([,v])=>pattern.test(v))?.[0])}
+function invalidate(){pending=null;$('apply').hidden=true;$('diff').textContent='';$('preview').hidden=false}
+function rememberSheet(sh){
+  const {check,h,fields}=sh.controls;
+  const row=sh.rows.get(Number(h.value));
+  return {name:sh.name,selected:check.checked,header:Number(h.value),
+    titles:fields.map(field=>row?.get(Number(field.value))?.trim()||'')};
+}
+function previousColumns(row,titles){
+  if(!row||!titles?.every(Boolean))return null;
+  const matches=titles.map(title=>[...row].filter(([,v])=>v.trim()===title));
+  if(matches.some(columns=>columns.length!==1))return null;
+  const [bgm,map]=matches.map(columns=>columns[0][0]);
+  return bgm!==map?[bgm,map]:null;
+}
+function configure(sh){const panel=node('div',null,'sheet'),check=node('input'),title=node('label');check.type='checkbox';let head=[...sh.rows.keys()][0],auto=false;for(const [n,row] of [...sh.rows].slice(0,50)){const [a,b]=detect(row);if(a&&b&&a!==b){head=n;auto=true;break}}const settings=saved?.sheets;
+const prior=settings?.find(sheet=>sheet.name===sh.name);
+let restored=null;
+if(prior){
+  restored=previousColumns(sh.rows.get(prior.header),prior.titles);
+  if(restored)head=prior.header;
+  else {
+    for(const [number,row] of sh.rows){
+      restored=previousColumns(row,prior.titles);
+      if(restored){head=number;break}
+    }
+  }
+}
+check.checked=settings?Boolean(prior?.selected&&restored):(auto||book.length===1);
+if(prior?.selected&&!restored)panel.append(node('p','이전 열 제목을 확인할 수 없어요. 열을 확인한 뒤 시트를 선택해 주세요.','small error'));
+title.append(check,document.createTextNode(' '+sh.name));panel.append(title);
+const controls=node('div',null,'row'),h=node('input');h.type='number';h.min='1';h.max='1048576';h.value=head;h.style.width='80px';const fields=[node('select'),node('select')];function labeled(label,input){const el=node('label',label+' ');el.append(input);controls.append(el)}labeled('제목 행',h);labeled('BGM 열',fields[0]);labeled('맵 열',fields[1]);const sample=node('small');function show(){const [a,b]=fields.map(f=>+f.value),r=[...sh.rows].find(([n,v])=>n>+h.value&&v.has(a)&&v.has(b));sample.textContent=r?'미리보기 · '+r[1].get(a)+' → '+r[1].get(b):'두 열에 모두 값이 있는 행이 없어요.';invalidate()}
+function fill(){const row=sh.rows.get(+h.value)||new Map(),guess=(+h.value===head&&restored)||detect(row);fields.forEach((f,i)=>{f.replaceChildren();for(const k of sh.cols){const o=node('option',letters(k)+(row.has(k)?' · '+row.get(k).slice(0,40):''));o.value=k;f.append(o)}f.value=guess[i]||sh.cols[i]});show()}h.oninput=fill;check.onchange=show;fields.forEach(f=>f.onchange=show);fill();panel.append(controls,sample);$('settings').append(panel);sh.controls={check,h,fields}}
+$('upload').onclick=()=>$('file').click();$('cancel').onclick=()=>$('importer').close();$('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;$('file').value='';$('settings').replaceChildren();invalidate();$('fileName').textContent=f.name;$('importer').showModal();$('preview').disabled=true;$('cancel').disabled=true;$('importer').oncancel=e=>e.preventDefault();$('diff').textContent='시트를 읽는 중…';try{baseline=localStorage.getItem(key);book=await readBook(f);for(const sh of book)configure(sh);$('preview').disabled=false}catch(e){$('diff').textContent='가져오기 실패 · '+e.message}finally{$('cancel').disabled=false;$('importer').oncancel=null}};
+$('preview').onclick=()=>{try{const links=new Map();let skipped=0,dupes=0;for(const sh of book){const {check,h,fields}=sh.controls;if(!check.checked)continue;const [a,b]=fields.map(f=>Number(f.value));if(a===b||!h.validity.valid||!h.value)throw Error(sh.name+'의 제목 행과 두 열을 확인해 주세요.');for(const [n,row] of sh.rows){if(n<=+h.value)continue;const pair=[row.get(a),row.get(b)];if(!pair.every(Boolean)){skipped++;continue}const id=JSON.stringify(pair);if(links.has(id))dupes++;links.set(id,pair)}}
+if(!links.size)throw Error('가져올 연결이 없어요. 시트와 열을 확인해 주세요.');const old=new Set((saved?.pairs||[]).map(p=>JSON.stringify(p)));const add=[...links.keys()].filter(k=>!old.has(k)).length,del=[...old].filter(k=>!links.has(k)).length;pending={name:$('fileName').textContent,time:Date.now(),sheets:book.map(rememberSheet),pairs:[...links.values()]};$('diff').textContent='연결 '+links.size+'개 · 추가 '+add+'개 · 삭제 '+del+'개\n중복 '+dupes+'행 통합 · 값 누락 '+skipped+'행 제외';$('preview').hidden=true;$('apply').hidden=false}catch(e){$('diff').textContent=e.message}};
+$('apply').onclick=()=>{if(!pending)return;try{if(localStorage.getItem(key)!==baseline)throw Error('다른 창에서 데이터가 변경됐어요. 창을 새로고침한 뒤 다시 시도해 주세요.');localStorage.setItem(key,JSON.stringify(pending));const first=!saved;saved=pending;pending=null;$('importer').close();$('query').value='';limit=100;build();if(first)guide();else toast('업데이트를 저장했어요.')}catch(e){$('diff').textContent='저장 실패 · '+e.message}};
+window.addEventListener('storage',e=>{if(e.key===key&& !$('importer').open)location.reload()});build();
+</script></html>
+
